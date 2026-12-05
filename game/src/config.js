@@ -1,0 +1,85 @@
+// Every tuning number, colour and planet in one place. The view is a fixed 1280x720 logical
+// area; the renderer scales it to the window. The map is bigger than the view and the camera
+// follows the ship, so no rule below depends on the screen size.
+
+export const VIEW = { width: 1280, height: 720 };
+export const MAP = { width: 3400, height: 2400 };
+
+/** The simulation's fixed step, in seconds: 60 updates a second whatever the display's rate. */
+export const STEP = 1 / 60;
+
+/** Seconds on the mission clock. When it hits zero the run ends. */
+export const MISSION_TIME = 150;
+
+export const SHIP = {
+  radius: 14,
+  accel: 480,
+  maxSpeed: 340,
+  damp: 0.55,
+  fuelMax: 100,
+  /** Fuel burned per second of full thrust. */
+  fuelDrain: 2.4,
+  hullMax: 3,
+};
+
+export const SCAN_RANGE = 430;
+export const SURVEY_RANGE = 95;
+export const SURVEY_TIME = 1.5;
+export const POD_FUEL = 30;
+export const POD_RADIUS = 16;
+export const ASTEROID_COUNT = 10;
+
+export const RANKS = [
+  { min: 1400, name: 'Master of the Verge' },
+  { min: 900, name: 'Cartographer' },
+  { min: 500, name: 'Surveyor' },
+  { min: 0, name: 'Cadet' },
+];
+
+/**
+ * The chart. `revealedBy` names the planet whose survey unveils a hidden world; a hidden
+ * planet does not exist on the map until then. `fuelBonus` is extra fuel a survey grants.
+ */
+export const PLANETS = [
+  { name: 'Thale', type: 'Ocean world', x: 800, y: 700, radius: 46, value: 120, base: '#1f7fd0', deep: '#0a3a6b', accent: '#7fd4ff', ring: false },
+  { name: 'Keth', type: 'Desert world', x: 1250, y: 1550, radius: 40, value: 90, base: '#d08a2e', deep: '#7a4a12', accent: '#ffd28a', ring: false },
+  { name: 'Brume', type: 'Gas giant', x: 1700, y: 800, radius: 78, value: 150, base: '#c98a5a', deep: '#7a4a2e', accent: '#ffe0b3', ring: true, fuelBonus: 40, reveals: 'Sable' },
+  { name: 'Ivo', type: 'Ice world', x: 2100, y: 1700, radius: 44, value: 110, base: '#bfe6f2', deep: '#5d93a8', accent: '#ffffff', ring: false },
+  { name: 'Pyra', type: 'Volcanic world', x: 2600, y: 900, radius: 52, value: 200, base: '#e04a2a', deep: '#6b1508', accent: '#ffb347', ring: false },
+  { name: 'Viren', type: 'Jungle world', x: 2950, y: 1600, radius: 48, value: 160, base: '#3fae62', deep: '#14532b', accent: '#a7f3c0', ring: false },
+  { name: 'Cinder', type: 'Barren rock', x: 700, y: 1950, radius: 36, value: 60, base: '#9aa0a8', deep: '#4a4f57', accent: '#d7dce2', ring: false },
+  { name: 'Relic', type: 'Ruin world', x: 2350, y: 400, radius: 42, value: 350, base: '#8b5cf6', deep: '#3b1d7a', accent: '#d6b8ff', ring: false, reveals: 'Hollow' },
+  { name: 'Hollow', type: 'Hollow world', x: 3150, y: 350, radius: 46, value: 400, base: '#3a3f6b', deep: '#141630', accent: '#9aa8ff', ring: true, hidden: true },
+  { name: 'Sable', type: 'Dark world', x: 500, y: 350, radius: 40, value: 250, base: '#2e2a3a', deep: '#100e18', accent: '#c9b8ff', ring: false, hidden: true },
+];
+
+export const PODS = [
+  { x: 1050, y: 1050 },
+  { x: 1900, y: 1250 },
+  { x: 2400, y: 1300 },
+  { x: 2900, y: 1150 },
+  { x: 1500, y: 2100 },
+];
+
+export const PALETTE = {
+  space: '#04060f',
+  panel: 'rgba(6, 12, 26, 0.78)',
+  panelEdge: 'rgba(127, 212, 255, 0.35)',
+  text: '#eef4ff',
+  muted: '#93a4c4',
+  amber: '#ffc857',
+  cyan: '#37e0c8',
+  danger: '#ff5d47',
+  good: '#7dff9e',
+  ship: '#eaf6ff',
+  shipAccent: '#ffb347',
+  beacon: '#ffd21f',
+};
+
+export const FONT = 'system-ui, -apple-system, "Segoe UI", sans-serif';
+
+/** Where the best score is kept between visits (this browser only). */
+export const BEST_KEY = 'lumen-drift.best';
+
+/** How many falling things can exist at once; the pool is allocated once, at boot. */
+export const POOL_SIZE = 160;

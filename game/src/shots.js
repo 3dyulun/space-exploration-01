@@ -1,0 +1,128 @@
+// The screenshot scenes behind ?shot=cover|scan|survey|end. Each one plays the real rules
+// forward from a fresh world for a fixed time, steered by a simple autopilot (a PD controller
+// that flies to the nearest unscanned world, scans it, then holds on the nearest scanned one
+// and surveys it, detouring for fuel when the tanks run low), so each frame is what a real
+// game looks like and the same seed always gives the same frame.
+import { SCAN_RANGE, STEP, SURVEY_RANGE } from './config.js';
+import { EVENT_OVER, OVER_DONE } from './world.js';
+import { SCREEN_OVER, SCREEN_PLAY } from './render.js';
+
+const SAMPLE = STEP;
+
+/** Nearest revealed planet matching `predicate`, by edge distance from the ship. */
+function nearest(state, predicate) {
+  const ship = state.ship;
+  let best = null;
+  let bestD = Infinity;
+  for (const p of state.planets) {
+    if (!p.present || !predicate(p)) continue;
+    const d = Math.hypot(ship.x - p.x, ship.y - p.y) - p.radius;
+    if (d < bestD) { bestD = d; best = p; }
+  }
+  return best;
+}
+
+/** One autopilot step: fly to the goal, scan in range, survey in range, fetch fuel when low. */
+function autopilot(state) {
+  const ship = state.ship;
+  const control = { tx: 0, ty: 0, scanPressed: false, surveyHeld: false, beacon: null };
+
+  let goal = null;
+  let hover = false;
+  if (ship.fuel < 45) {
+    let bestPod = null;
+    let bestD = Infinity;
+    for (const pod of state.pods) {
+      if (pod.taken) continue;
+      const d = Math.hypot(ship.x - pod.x, ship.y - pod.y);
+      if (d < bestD) { bestD = d; bestPod = pod; }
+    }
+    if (bestPod) goal = bestPod;
+  }
+  if (!goal) {
+    const surveyTarget = nearest(state, (p) => p.scanned && !p.charted);
+    const scanTarget = nearest(state, (p) => !p.scanned);
+    const surveyD = surveyTarget ? Math.hypot(ship.x - surveyTarget.x, ship.y - surveyTarget.y) - surveyTarget.radius : Infinity;
+    const scanD = scanTarget ? Math.hypot(ship.x - scanTarget.x, ship.y - scanTarget.y) - scanTarget.radius : Infinity;
+    if (surveyTarget && surveyD <= SURVEY_RANGE) {
+      goal = surveyTarget;
+      hover = true;
+      control.surveyHeld = true;
+    } else if (scanTarget && scanD < surveyD) {
+      goal = scanTarget;
+    } else if (surveyTarget) {
+      goal = surveyTarget;
+    } else {
+      goal = nearest(state, () => true);
+    }
+    if (scanTarget && scanD <= SCAN_RANGE) control.scanPressed = true;
+  }
+  if (goal) {
+    const dx = goal.x - ship.x;
+    const dy = goal.y - ship.y;
+    const dist = Math.hypot(dx, dy);
+    const want = hover ? 0 : Math.min(300, Math.max(50, dist * 0.9));
+    const dvx = (dist > 0.001 ? (dx / dist) * want : 0) - ship.vx;
+    const dvy = (dist > 0.001 ? (dy / dist) * want : 0) - ship.vy;
+    const mag = Math.hypot(dvx, dvy);
+    if (mag > 1) {
+      control.tx = dvx / mag;
+      control.ty = dvy / mag;
+    } else {
+      control.tx = dvx;
+      control.ty = dvy;
+    }
+  }
+  return control;
+}
+
+/**
+ * Set `world` to the named scene and return the screen to draw over it and the best score
+ * to show. cover: 24 s of real play. scan: play until the first scan lands. survey: play
+ * until the first survey completes. end: play until the mission ends.
+ */
+export function stageShot(name, world, particles) {
+  world.reset();
+  const state = world.state;
+  // One simulation step: advance the world and let particles live and die, so the frame
+  // shows a real moment (a thruster trail fades) instead of 24 s of frozen exhaust.
+  function sim(dt) {
+    const events = world.step(dt, autopilot(state), particles);
+    particles.step(dt);
+    return events;
+  }
+  if (name === 'scan') {
+    for (let i = 0; i < 240 / SAMPLE; i += 1) {
+      const events = sim(SAMPLE);
+      // Stop the moment a scan lands, while its popup card is still on screen.
+      if (state.scanPopup || events & EVENT_OVER) break;
+    }
+    return { screen: SCREEN_PLAY, best: state.score };
+  }
+  if (name === 'survey') {
+    for (let i = 0; i < 600 / SAMPLE; i += 1) {
+      const before = state.score;
+      const events = sim(SAMPLE);
+      if (state.score > before || events & EVENT_OVER) break;
+    }
+    // One more second so the survey burst and log settle into the frame.
+    for (let i = 0; i < 1 / SAMPLE; i += 1) sim(SAMPLE);
+    return { screen: SCREEN_PLAY, best: state.score };
+  }
+  if (name === 'end') {
+    for (let i = 0; i < 200 / SAMPLE; i += 1) {
+      const events = sim(SAMPLE);
+      if (events & EVENT_OVER) break;
+    }
+    return { screen: SCREEN_OVER, best: state.score };
+  }
+  // cover
+  for (let i = 0; i < 24 / SAMPLE; i += 1) {
+    const events = sim(SAMPLE);
+    if (events & EVENT_OVER) break;
+  }
+  return { screen: SCREEN_PLAY, best: state.score };
+}
+
+export const SHOT_NAMES = ['cover', 'scan', 'survey', 'end'];
+export { OVER_DONE };
