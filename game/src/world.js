@@ -4,7 +4,7 @@
 // one fixed step and returns what happened as bit flags, so the caller can react (sound,
 // particles) without the world knowing about screens.
 
-import { ASTEROID_COUNT, MAP, MISSION_TIME, PLANETS, POD_FUEL, POD_RADIUS, PODS, RANKS, SCAN_RANGE, SHIP, SURVEY_RANGE, SURVEY_TIME } from './config.js';
+import { ANOMALIES, ANOMALY_RADIUS, ASTEROID_COUNT, MAP, MISSION_TIME, PLANETS, POD_FUEL, POD_RADIUS, PODS, RANKS, SCAN_RANGE, SHIP, SURVEY_RANGE, SURVEY_TIME } from './config.js';
 import { collidePlanets, createShip, steerShip } from './ship.js';
 
 export const EVENT_SCAN = 1;
@@ -29,9 +29,19 @@ function planetState(def) {
   };
 }
 
+function anomalyState(def) {
+  return {
+    name: def.name, type: 'Anomaly', x: def.x, y: def.y, radius: ANOMALY_RADIUS, value: def.value,
+    base: def.base, deep: def.deep, accent: def.accent, ring: false,
+    fuelBonus: def.fuelBonus || 0, reveals: null, anomaly: true,
+    hidden: false, present: true, scanned: false, charted: false,
+  };
+}
+
 export function createWorld(random) {
   const ship = createShip();
   const planets = PLANETS.map(planetState);
+  const anomalies = ANOMALIES.map(anomalyState);
   const pods = PODS.map((p) => ({ x: p.x, y: p.y, taken: false }));
   const asteroids = [];
   for (let i = 0; i < ASTEROID_COUNT; i += 1) {
@@ -43,9 +53,9 @@ export function createWorld(random) {
     });
   }
   const state = {
-    ship, planets, pods, asteroids,
+    ship, planets, anomalies, pods, asteroids,
     score: 0, timeLeft: MISSION_TIME, elapsed: 0,
-    log: [], survey: null, scanPopup: null,
+    log: [], survey: null, scanPopup: null, banner: null,
     over: false, overReason: null, timeBonus: 0,
     beacon: null,
   };
@@ -81,6 +91,11 @@ export function createWorld(random) {
       p.scanned = false;
       p.charted = false;
     }
+    for (const a of anomalies) {
+      a.present = true;
+      a.scanned = false;
+      a.charted = false;
+    }
     for (const p of pods) p.taken = false;
     state.score = 0;
     state.timeLeft = MISSION_TIME;
@@ -88,6 +103,7 @@ export function createWorld(random) {
     state.log.length = 0;
     state.survey = null;
     state.scanPopup = null;
+    state.banner = null;
     state.over = false;
     state.overReason = null;
     state.timeBonus = 0;
@@ -96,10 +112,11 @@ export function createWorld(random) {
     addLog('Scan a world first, then survey it. Fuel is life.', 'info');
   }
 
+  /** Nearest revealed survey target — a planet or an anomaly — matching `predicate`. */
   function nearestPlanet(predicate, maxEdge) {
     let best = null;
     let bestD = Infinity;
-    for (const p of planets) {
+    for (const p of planets.concat(anomalies)) {
       if (!p.present || !predicate(p)) continue;
       const d = Math.hypot(ship.x - p.x, ship.y - p.y) - p.radius;
       if (d < bestD) { bestD = d; best = p; }
@@ -141,6 +158,7 @@ export function createWorld(random) {
       const bx = ship.x - Math.cos(ship.angle) * (SHIP.radius + 4);
       const by = ship.y - Math.sin(ship.angle) * (SHIP.radius + 4);
       particles.thrust(bx, by, ship.angle, 190);
+      particles.glow(bx, by, 11, '#ff7a1a', 0.22);
     }
 
     // Asteroids drift, wrap, and hurt on impact.
@@ -190,8 +208,12 @@ export function createWorld(random) {
       if (target) {
         target.scanned = true;
         state.scanPopup = { planet: target, until: state.elapsed + 4 };
-        addLog(`Scanned ${target.name} — ${target.type}, survey value ${target.value}.`, 'good');
-        if (particles) particles.scanRing(ship.x, ship.y);
+        if (target.anomaly) addLog(`Scanned ${target.name} — anomaly, salvage value ${target.value}.`, 'good');
+        else addLog(`Scanned ${target.name} — ${target.type}, survey value ${target.value}.`, 'good');
+        if (particles) {
+          particles.scanRing(ship.x, ship.y);
+          particles.glow(target.x, target.y, target.radius * 1.6, target.accent, 0.9);
+        }
         events |= EVENT_SCAN;
       }
     }
@@ -211,7 +233,13 @@ export function createWorld(random) {
         state.score += p.value;
         state.survey = null;
         if (state.scanPopup && state.scanPopup.planet === p) state.scanPopup = null;
-        addLog(`Surveyed ${p.name} — +${p.value} survey value.`, 'good');
+        if (p.anomaly) {
+          addLog(`Salvaged ${p.name} — +${p.value} survey value.`, 'good');
+          state.banner = { text: `★ SALVAGED ${p.name.toUpperCase()} — +${p.value}`, until: state.elapsed + 2.5 };
+        } else {
+          addLog(`Surveyed ${p.name} — +${p.value} survey value.`, 'good');
+          state.banner = { text: `★ DISCOVERED ${p.name.toUpperCase()} — +${p.value}`, until: state.elapsed + 2.5 };
+        }
         if (particles) {
           particles.burst(p.x, p.y, p.accent, 22, 220);
           particles.glow(p.x, p.y, p.radius * 2, p.accent, 0.8);
@@ -227,6 +255,7 @@ export function createWorld(random) {
           if (hidden && !hidden.present) {
             hidden.present = true;
             addLog(`New world revealed: ${hidden.name} — a ${hidden.type}!`, 'good');
+            state.banner = { text: `✦ NEW WORLD REVEALED: ${hidden.name.toUpperCase()}`, until: state.elapsed + 2.5 };
             if (particles) particles.glow(hidden.x, hidden.y, hidden.radius * 3, '#d6b8ff', 1.2);
             events |= EVENT_REVEAL;
           }

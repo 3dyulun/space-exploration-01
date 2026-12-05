@@ -22,6 +22,19 @@ function nearest(state, predicate) {
   return best;
 }
 
+/** Nearest revealed survey target — planet or anomaly — matching `predicate`. */
+function nearestTarget(state, predicate) {
+  const ship = state.ship;
+  let best = null;
+  let bestD = Infinity;
+  for (const p of state.planets.concat(state.anomalies)) {
+    if (!p.present || !predicate(p)) continue;
+    const d = Math.hypot(ship.x - p.x, ship.y - p.y) - p.radius;
+    if (d < bestD) { bestD = d; best = p; }
+  }
+  return best;
+}
+
 /** One autopilot step: fly to the goal, scan in range, survey in range, fetch fuel when low. */
 function autopilot(state) {
   const ship = state.ship;
@@ -40,8 +53,11 @@ function autopilot(state) {
     if (bestPod) goal = bestPod;
   }
   if (!goal) {
-    const surveyTarget = nearest(state, (p) => p.scanned && !p.charted);
-    const scanTarget = nearest(state, (p) => !p.scanned);
+    // Anomalies are a detour, not a destination: only chase one while the tanks are
+    // healthy and the clock is comfortable. Otherwise stick to the planets.
+    const detour = ship.fuel > 55 && state.timeLeft > 50;
+    const scanTarget = detour ? nearestTarget(state, (p) => !p.scanned) : nearest(state, (p) => !p.scanned);
+    const surveyTarget = detour ? nearestTarget(state, (p) => p.scanned && !p.charted) : nearest(state, (p) => p.scanned && !p.charted);
     const surveyD = surveyTarget ? Math.hypot(ship.x - surveyTarget.x, ship.y - surveyTarget.y) - surveyTarget.radius : Infinity;
     const scanD = scanTarget ? Math.hypot(ship.x - scanTarget.x, ship.y - scanTarget.y) - scanTarget.radius : Infinity;
     if (surveyTarget && surveyD <= SURVEY_RANGE) {
@@ -73,13 +89,40 @@ function autopilot(state) {
       control.ty = dvy;
     }
   }
+  // Asteroids do not avoid the ship, so the pilot must: a hard dodge straight away from
+  // any rock about to hit (judged on its predicted position), and a softer push at range.
+  // A human dodges; the pilot must too.
+  let dodge = false;
+  for (const a of state.asteroids) {
+    const px = a.x + a.vx * 0.9;
+    const py = a.y + a.vy * 0.9;
+    const dx = ship.x - px;
+    const dy = ship.y - py;
+    const d = Math.hypot(dx, dy);
+    if (d < a.radius + 74 && d > 0.001) {
+      control.tx = dx / d;
+      control.ty = dy / d;
+      dodge = true;
+    } else if (!dodge && d < a.radius + 174 && d > 0.001) {
+      const w = ((a.radius + 174 - d) / (a.radius + 174)) * 2.2;
+      control.tx += (dx / d) * w;
+      control.ty += (dy / d) * w;
+    }
+  }
+  if (!dodge) {
+    const cmag = Math.hypot(control.tx, control.ty);
+    if (cmag > 1) {
+      control.tx /= cmag;
+      control.ty /= cmag;
+    }
+  }
   return control;
 }
 
 /**
  * Set `world` to the named scene and return the screen to draw over it and the best score
- * to show. cover: 24 s of real play. scan: play until the first scan lands. survey: play
- * until the first survey completes. end: play until the mission ends.
+ * to show. cover: play until the Brume scan lands, then settle. scan: play until the first
+ * scan lands. survey: play until the first survey completes. end: play until the mission ends.
  */
 export function stageShot(name, world, particles) {
   world.reset();
@@ -116,9 +159,15 @@ export function stageShot(name, world, particles) {
     }
     return { screen: SCREEN_OVER, best: state.score };
   }
-  // cover
-  for (let i = 0; i < 24 / SAMPLE; i += 1) {
+  // cover: play until the Brume scan lands, then let the frame settle for 0.8 s, so the
+  // cover shows the ship at the ringed gas giant's edge, the scan popup still up, the
+  // survey ring arcing and the log full — the game's most impressive moment.
+  for (let i = 0; i < 120 / SAMPLE; i += 1) {
     const events = sim(SAMPLE);
+    if (state.scanPopup && state.scanPopup.planet.name === 'Brume') {
+      for (let j = 0; j < 0.8 / SAMPLE; j += 1) sim(SAMPLE);
+      break;
+    }
     if (events & EVENT_OVER) break;
   }
   return { screen: SCREEN_PLAY, best: state.score };

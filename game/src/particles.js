@@ -25,19 +25,21 @@ export function createParticles(capacity) {
     }
   }
 
-  /** Thruster exhaust: a few hot sparks behind the ship, in the direction opposite its thrust. */
+  /** Thruster exhaust: hot sparks behind the ship, in the direction opposite its thrust. */
   function thrust(x, y, angle, speed) {
-    for (let n = 0; n < 3; n += 1) {
+    for (let n = 0; n < 5; n += 1) {
       const spread = (Math.random() - 0.5) * 0.7;
       const a = angle + Math.PI + spread;
       const v = speed * (0.5 + Math.random() * 0.7);
-      spawn(KIND_SPARK, x, y, Math.cos(a) * v, Math.sin(a) * v, 0.25 + Math.random() * 0.25, 2 + Math.random() * 2.5, n === 0 ? '#ffd28a' : '#ff7a1a', 2);
+      spawn(KIND_SPARK, x, y, Math.cos(a) * v, Math.sin(a) * v, 0.3 + Math.random() * 0.3, 2 + Math.random() * 2.5, n === 0 ? '#ffd28a' : '#ff7a1a', 2);
     }
   }
 
-  /** An expanding scan ring, centred on the ship. */
+  /** Two expanding scan rings, centred on the ship: a wide cyan sweep and a tighter white one. */
   function scanRing(x, y) {
-    spawn(KIND_RING, x, y, 0, 0, 0.9, 6, '#37e0c8', 0);
+    spawn(KIND_RING, x, y, 0, 0, 0.9, 260, '#37e0c8', 0);
+    spawn(KIND_RING, x, y, 0, 0, 0.6, 150, '#ffffff', 0);
+    spawn(KIND_GLOW, x, y, 0, 0, 0.5, 60, '#37e0c8', 0);
   }
 
   /** A burst of sparks at a survey, pickup or impact. */

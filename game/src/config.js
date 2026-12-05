@@ -63,9 +63,22 @@ export const PODS = [
   { x: 1500, y: 2100 },
 ];
 
+/**
+ * Anomaly sites: derelict wrecks and caches off the main planet route. They are surveyed
+ * with the same scan-then-survey verbs as planets, but they are a detour, not a destination:
+ * each one pays salvage value plus a little fuel, and none counts toward charting all ten
+ * worlds. The autopilot only detours for one while the tanks are healthy.
+ */
+export const ANOMALY_RADIUS = 20;
+export const ANOMALIES = [
+  { name: 'Halcyon Wreck', x: 1200, y: 500, value: 80, fuelBonus: 15, base: '#7c3aed', deep: '#2e1065', accent: '#c084fc' },
+  { name: 'Signal Cache', x: 2700, y: 1300, value: 80, fuelBonus: 15, base: '#0ea5e9', deep: '#0c4a6e', accent: '#7dd3fc' },
+  { name: 'Derelict Ark', x: 950, y: 1750, value: 80, fuelBonus: 15, base: '#f59e0b', deep: '#78350f', accent: '#fcd34d' },
+];
+
 export const PALETTE = {
   space: '#04060f',
-  panel: 'rgba(6, 12, 26, 0.78)',
+  panel: 'rgba(6, 12, 26, 0.86)',
   panelEdge: 'rgba(127, 212, 255, 0.35)',
   text: '#eef4ff',
   muted: '#93a4c4',
@@ -76,6 +89,7 @@ export const PALETTE = {
   ship: '#eaf6ff',
   shipAccent: '#ffb347',
   beacon: '#ffd21f',
+  anomaly: '#c084fc',
 };
 
 export const FONT = 'system-ui, -apple-system, "Segoe UI", sans-serif';
