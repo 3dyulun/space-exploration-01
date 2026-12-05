@@ -20,7 +20,7 @@ mission clock runs out. Made for the
   Brume scoops extra fuel.
 - **Discoveries change the map.** Surveying the ruin world Relic unveils the Hollow
   world; surveying Brume's gravity lens reveals the dark world Sable. Chart all ten
-  worlds to complete the survey — and watch the clock: T-02:30 at launch, plus a time
+  worlds to complete the survey — and watch the clock: T-02:00 at launch, plus a time
   bonus for finishing early.
 - Asteroids drift through the Verge and cost hull on impact. Three hits ends the run.
 

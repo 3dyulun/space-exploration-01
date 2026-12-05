@@ -4,7 +4,7 @@
 // game/ and screenshots/ from beside this file to /output and writes /output/dossier.json, the
 // summary the judge reads, with the vendored make.fun library. The game: pilot the SS Lumen across
 // a 3400x2400 star map, scan planets before spending fuel, survey them to bank their value, and
-// chart all 10 worlds before the 150s clock runs out. Put your 3 or 4 PNG or JPEG screenshots in
+// chart all 10 worlds before the 120s clock runs out. Put your 3 or 4 PNG or JPEG screenshots in
 // screenshots/ (the first by name is the cover) and run it.
 //
 // Serve it locally with `node serve.ts`, then open http://localhost:8080.

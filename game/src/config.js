@@ -8,8 +8,8 @@ export const MAP = { width: 3400, height: 2400 };
 /** The simulation's fixed step, in seconds: 60 updates a second whatever the display's rate. */
 export const STEP = 1 / 60;
 
-/** Seconds on the mission clock. When it hits zero the run ends. */
-export const MISSION_TIME = 150;
+/** Seconds on the mission clock. When it hits zero the run ends. v2: tightened from 150. */
+export const MISSION_TIME = 120;
 
 export const SHIP = {
   radius: 14,
@@ -17,8 +17,10 @@ export const SHIP = {
   maxSpeed: 340,
   damp: 0.55,
   fuelMax: 100,
-  /** Fuel burned per second of full thrust. */
-  fuelDrain: 2.4,
+  /** Fuel burned per second of full thrust. v2: raised from 2.4; the autopilot now wins
+      every seed by ~35 s with fuel ~20 left, and strands at 4.0, so 3.3 is the tightest
+      winnable drain. */
+  fuelDrain: 3.3,
   hullMax: 3,
 };
 
