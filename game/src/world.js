@@ -4,7 +4,7 @@
 // one fixed step and returns what happened as bit flags, so the caller can react (sound,
 // particles) without the world knowing about screens.
 
-import { ANOMALIES, ANOMALY_RADIUS, ASTEROID_COUNT, MAP, MISSION_TIME, PLANETS, POD_FUEL, POD_RADIUS, PODS, RANKS, SCAN_RANGE, SHIP, SURVEY_RANGE, SURVEY_TIME } from './config.js';
+import { ANOMALIES, ANOMALY_RADIUS, ASTEROID_COUNT, MAP, MISSION_TIME, PLANETS, POD_FUEL, POD_RADIUS, PODS, RANKS, SCAN_RANGE, SHIP, STORM_DRAIN, STORMS, SURVEY_RANGE, SURVEY_TIME } from './config.js';
 import { collidePlanets, createShip, steerShip } from './ship.js';
 
 export const EVENT_SCAN = 1;
@@ -54,6 +54,7 @@ export function createWorld(random) {
   }
   const state = {
     ship, planets, anomalies, pods, asteroids,
+    storms: STORMS.map((s) => ({ ...s })), stormInside: false,
     score: 0, timeLeft: MISSION_TIME, elapsed: 0,
     log: [], survey: null, scanPopup: null, banner: null,
     over: false, overReason: null, timeBonus: 0,
@@ -108,6 +109,7 @@ export function createWorld(random) {
     state.overReason = null;
     state.timeBonus = 0;
     state.beacon = null;
+    state.stormInside = false;
     addLog('Mission start: chart the Ember Verge.', 'info');
     addLog('Scan a world first, then survey it. Fuel is life.', 'info');
   }
@@ -153,6 +155,19 @@ export function createWorld(random) {
     steerShip(ship, control, dt);
     if (control.beacon) state.beacon = control.beacon;
     collidePlanets(ship, planets);
+
+    // Solar storms: fuel burns faster inside one. The pilot slides around them; a human
+    // can cut through, but the shortcut costs fuel.
+    let inStorm = false;
+    for (const s of state.storms) {
+      if (Math.hypot(ship.x - s.x, ship.y - s.y) < s.r) {
+        inStorm = true;
+        ship.fuel = Math.max(0, ship.fuel - STORM_DRAIN * dt);
+        break;
+      }
+    }
+    if (inStorm && !state.stormInside) addLog('Solar storm! Fuel burning faster inside.', 'bad');
+    state.stormInside = inStorm;
 
     if (ship.thrusting && particles) {
       const bx = ship.x - Math.cos(ship.angle) * (SHIP.radius + 4);

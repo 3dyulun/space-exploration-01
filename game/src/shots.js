@@ -36,7 +36,7 @@ function nearestTarget(state, predicate) {
 }
 
 /** One autopilot step: fly to the goal, scan in range, survey in range, fetch fuel when low. */
-function autopilot(state) {
+export function autopilot(state) {
   const ship = state.ship;
   const control = { tx: 0, ty: 0, scanPressed: false, surveyHeld: false, beacon: null };
 
@@ -116,6 +116,37 @@ function autopilot(state) {
       control.ty /= cmag;
     }
   }
+  // Solar storms burn fuel: slide around them instead of flying through. The push is
+  // radial plus a tangential slide, signed so it keeps progress toward the goal — a
+  // head-on radial push alone would stall the pilot against a storm edge.
+  for (const s of state.storms) {
+    const dx = ship.x - s.x;
+    const dy = ship.y - s.y;
+    const dist = Math.hypot(dx, dy);
+    const edge = dist - s.r;
+    if (dist > 0.001 && edge < 260) {
+      const nx = dx / dist;
+      const ny = dy / dist;
+      if (edge < 0) {
+        // Inside a storm: get out, straight away from its centre.
+        control.tx = nx;
+        control.ty = ny;
+        dodge = true;
+      } else {
+        const w = ((260 - edge) / 260) * 2.4;
+        control.tx += nx * w;
+        control.ty += ny * w;
+        let gx = 0;
+        let gy = 0;
+        if (goal) { gx = goal.x - ship.x; gy = goal.y - ship.y; }
+        const tx2 = -ny;
+        const ty2 = nx;
+        const sign = (tx2 * gx + ty2 * gy) >= 0 ? 1 : -1;
+        control.tx += tx2 * sign * w * 0.9;
+        control.ty += ty2 * sign * w * 0.9;
+      }
+    }
+  }
   return control;
 }
 
@@ -159,16 +190,17 @@ export function stageShot(name, world, particles) {
     }
     return { screen: SCREEN_OVER, best: state.score };
   }
-  // cover: play until the Brume scan lands, then let the frame settle for 0.8 s, so the
-  // cover shows the ship at the ringed gas giant's edge, the scan popup still up, the
-  // survey ring arcing and the log full — the game's most impressive moment.
-  for (let i = 0; i < 120 / SAMPLE; i += 1) {
+  // cover: play until Brume is surveyed, then let the frame settle for 0.35 s, so the
+  // cover shows the ringed gas giant, the ship at its edge, and the NEW WORLD REVEALED
+  // banner landing — the game's most dramatic moment. (Brume's survey reveals Sable,
+  // so the banner up is the reveal one.)
+  for (let i = 0; i < 200 / SAMPLE; i += 1) {
     const events = sim(SAMPLE);
-    if (state.scanPopup && state.scanPopup.planet.name === 'Brume') {
-      for (let j = 0; j < 0.8 / SAMPLE; j += 1) sim(SAMPLE);
+    const brume = state.planets.find((p) => p.name === 'Brume');
+    if ((brume && brume.charted) || events & EVENT_OVER) {
+      for (let j = 0; j < 0.35 / SAMPLE; j += 1) sim(SAMPLE);
       break;
     }
-    if (events & EVENT_OVER) break;
   }
   return { screen: SCREEN_PLAY, best: state.score };
 }

@@ -26,13 +26,16 @@ mission clock runs out. Made for the
   Derelict Ark — hide salvage worth 80 survey value plus 15 fuel each. Scan and survey
   them like a world, but only while the tanks are healthy: a detour costs fuel and
   time, and none of them counts toward the ten worlds.
+- **Solar storms force a choice.** Two storm cells drift nowhere but burn fuel fast
+  inside them: cutting through one saves time and costs fuel, going around costs time
+  and saves fuel. Their dashed amber rings show on the map and the star chart.
 - Asteroids drift through the Verge and cost hull on impact. Three hits ends the run.
 
 ## Screens
 
 Title, play (fuel, hull, clock, survey value, charted count, discovery log, DISCOVERED
-banner and a star-chart minimap), pause, and a mission report with your rank — Cadet,
-Surveyor, Cartographer, or Master of the Verge.
+banner, scan beam, storm warning and a star-chart minimap), pause, and a mission report
+with your rank — Cadet, Surveyor, Cartographer, or Master of the Verge.
 
 ## Run it
 
@@ -46,9 +49,10 @@ in desktop Chrome. Sound is synthesised with WebAudio; press **M** to mute.
   `dossier.json` with the vendored make.fun library.
 - `game/index.html` — the page; `game/src/` is the game, one job per file:
   `main.js` (loop and screens), `world.js` (rules and state: scan, survey, anomalies,
-  log, banner), `ship.js` (flight), `particles.js` (exhaust, scan rings, survey sparks),
-  `render.js` (starfield, planets, anomalies, ship, HUD, banners), `input.js` (keyboard
-  and pointer), `audio.js` (synth sound), `shots.js` (screenshot scenes and the
-  autopilot), `config.js` (tuning), `random.js` (seeded RNG).
+  storms, log, banner), `ship.js` (flight), `particles.js` (exhaust, scan rings, survey sparks),
+  `render.js` (starfield, planets, anomalies, storms, ship, HUD, banners, scan beam),
+  `input.js` (keyboard and pointer), `audio.js` (synth sound), `shots.js` (screenshot
+  scenes and the autopilot, which slides around storms), `config.js` (tuning),
+  `random.js` (seeded RNG).
 - `screenshots/` — four real renders of the game (cover first).
 - `vendor/makefun-game.ts` — the kit's library, unchanged.

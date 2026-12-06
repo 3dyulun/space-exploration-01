@@ -31,6 +31,18 @@ export const POD_FUEL = 30;
 export const POD_RADIUS = 16;
 export const ASTEROID_COUNT = 10;
 
+/**
+ * Solar storms: hazard discs on the chart. Inside one, fuel burns STORM_DRAIN per
+ * second on top of thrust — a shortcut through a storm is fast but thirsty, so a route
+ * becomes a decision instead of a straight line. They never cover a planet, pod or
+ * anomaly, and the autopilot slides around them rather than through them.
+ */
+export const STORM_DRAIN = 3;
+export const STORMS = [
+  { name: 'Ember Storm', x: 1400, y: 1000, r: 170 },
+  { name: 'Vela Storm', x: 2400, y: 700, r: 150 },
+];
+
 export const RANKS = [
   { min: 1400, name: 'Master of the Verge' },
   { min: 900, name: 'Cartographer' },

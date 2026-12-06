@@ -119,18 +119,61 @@ export function createRenderer(canvas) {
   // drawn over them. Null on the title screen, where no HUD is drawn.
   let playCam = null;
 
-  // Screen-space rects of the HUD panels on the play screen: a world label whose top would
-  // land inside one is drawn below its body instead, so it never hides behind a panel.
-  function labelHitsPanel(sx, sy) {
-    const panels = [
-      [16, 14, 300, 92], // fuel, hull, clock
-      [VIEW.width - 316, 14, 300, 92], // score
-      [VIEW.width - 316, 118, 300, 170], // discovery log
-    ];
-    for (const [x, y, w, h] of panels) {
-      if (sx > x - 90 && sx < x + w + 90 && sy > y - 30 && sy < y + h + 10) return true;
+  // Screen-space rects that paint over the world on the play screen (HUD panels, minimap,
+  // controls hint, scan popup, banner, storm warning): a label must clear all of them.
+  // Rebuilt every play frame in draw(), before the world is painted.
+  let occluders = [];
+
+  // The scan popup's screen rect, or null when no popup is up. drawScanPopup paints this
+  // same rect, so labels dodge the card they would otherwise hide behind.
+  function scanPopupRect(state) {
+    const popup = state.scanPopup;
+    if (!popup) return null;
+    const p = popup.planet;
+    const cam = camera(state, 0, SCREEN_PLAY);
+    const sx = p.x - cam.x;
+    const sy = p.y - cam.y;
+    const w = 250;
+    const h = 84;
+    const x = Math.min(VIEW.width - w - 16, Math.max(16, sx - w / 2));
+    const y = Math.min(VIEW.height - h - 120, Math.max(120, sy - p.radius - h - 14));
+    return [x, y, w, h];
+  }
+
+  /**
+   * Where a world label goes. `wx, wy` is the body centre in map space, `halfW` half the
+   * label's width in pixels, `radius` the body radius. The label is two lines (name, then
+   * status), so its rect is 34 px tall. Above the body first, below it second; if both
+   * hit a panel, the label slides sideways toward the view centre until it clears, so no
+   * label is ever clipped by a HUD panel. Returns {x, y} in map space for the name line.
+   */
+  function labelSpot(wx, wy, halfW, radius) {
+    if (!playCam) return { x: wx, y: wy - radius - 26 };
+    // Clamp into the view first, so the position tested is the position drawn: a label
+    // whose body sits at the view edge must not hang half off-screen.
+    const sx = Math.min(VIEW.width - halfW - 8, Math.max(halfW + 8, wx - playCam.x));
+    const topY = wy - playCam.y - radius - 26;
+    const botY = wy - playCam.y + radius + 22;
+    const rect = (cx, y) => [cx - halfW - 6, y - 15, halfW * 2 + 12, 34];
+    const hits = (r) => {
+      for (const o of occluders) {
+        if (r[0] < o[0] + o[2] + 4 && r[0] + r[2] > o[0] - 4 && r[1] < o[1] + o[3] + 4 && r[1] + r[3] > o[1] - 4) return true;
+      }
+      return false;
+    };
+    if (!hits(rect(sx, topY))) return { x: wx, y: topY + playCam.y };
+    if (!hits(rect(sx, botY))) return { x: wx, y: botY + playCam.y };
+    for (let shift = 40; shift <= 320; shift += 40) {
+      for (const dir of [-1, 1]) {
+        const cx = sx + dir * shift;
+        if (cx - halfW < 8 || cx + halfW > VIEW.width - 8) continue;
+        if (!hits(rect(cx, topY))) return { x: cx + playCam.x, y: topY + playCam.y };
+        if (!hits(rect(cx, botY))) return { x: cx + playCam.x, y: botY + playCam.y };
+      }
     }
-    return false;
+    // Last resort: the top spot, clamped into view.
+    const cx = Math.min(VIEW.width - halfW - 8, Math.max(halfW + 8, sx));
+    return { x: cx + playCam.x, y: topY + playCam.y };
   }
   function decorate(p) {
     const h = hashStr(p.name);
@@ -365,25 +408,28 @@ export function createRenderer(canvas) {
       ctx.stroke();
       ctx.restore();
     }
-    // Label: name, and status (scanned value / charted tick / unknown). Below the body
-    // when the top would hide behind a HUD panel.
-    const labelBelow = playCam !== null && labelHitsPanel(p.x - playCam.x, p.y - playCam.y - p.radius - 26);
-    const nameY = labelBelow ? p.y + p.radius + 22 : p.y - p.radius - 26;
-    const statusY = labelBelow ? p.y + p.radius + 38 : p.y - p.radius - 10;
+    // Label: name, and status (scanned value / charted tick / unknown). Placed so it
+    // clears every HUD panel — never clipped by one.
+    const status = p.charted ? '✓ CHARTED' : p.scanned ? `VALUE ${p.value}` : '? UNSCANNED';
     ctx.textAlign = 'center';
     ctx.font = '700 15px system-ui, sans-serif';
+    const nameW = ctx.measureText(p.name.toUpperCase()).width;
+    ctx.font = '700 12px system-ui, sans-serif';
+    const statusW = ctx.measureText(status).width;
+    const spot = labelSpot(p.x, p.y, Math.max(nameW, statusW) / 2 + 2, p.radius);
+    ctx.font = '700 15px system-ui, sans-serif';
     ctx.fillStyle = p.charted ? PALETTE.good : '#ffffff';
-    ctx.fillText(p.name.toUpperCase(), p.x, nameY);
+    ctx.fillText(p.name.toUpperCase(), spot.x, spot.y);
     ctx.font = '700 12px system-ui, sans-serif';
     if (p.charted) {
       ctx.fillStyle = PALETTE.good;
-      ctx.fillText('✓ CHARTED', p.x, statusY);
+      ctx.fillText('✓ CHARTED', spot.x, spot.y + 16);
     } else if (p.scanned) {
       ctx.fillStyle = PALETTE.amber;
-      ctx.fillText(`VALUE ${p.value}`, p.x, statusY);
+      ctx.fillText(`VALUE ${p.value}`, spot.x, spot.y + 16);
     } else {
       ctx.fillStyle = PALETTE.muted;
-      ctx.fillText('? UNSCANNED', p.x, statusY);
+      ctx.fillText('? UNSCANNED', spot.x, spot.y + 16);
     }
   }
 
@@ -392,10 +438,19 @@ export function createRenderer(canvas) {
     ctx.translate(ship.x, ship.y);
     ctx.rotate(ship.angle);
     if (ship.invuln > 0 && Math.floor(now * 10) % 2 === 0) ctx.globalAlpha = 0.35;
+    // A dark halo behind the ship, so the white dart reads against bright nebula or a
+    // planet's lit face even when the frame is shrunk to a contact sheet.
+    const halo = ctx.createRadialGradient(0, 0, 0, 0, 0, 52);
+    halo.addColorStop(0, 'rgba(2, 4, 12, 0.55)');
+    halo.addColorStop(1, 'rgba(2, 4, 12, 0)');
+    ctx.fillStyle = halo;
+    ctx.beginPath();
+    ctx.arc(0, 0, 52, 0, Math.PI * 2);
+    ctx.fill();
     // Engine glow.
     if (ship.thrusting) {
-      const fl = 16 + Math.sin(now * 40) * 5;
-      const fg = ctx.createRadialGradient(-SHIP.radius, 0, 0, -SHIP.radius, 0, fl + 10);
+      const fl = 20 + Math.sin(now * 40) * 6;
+      const fg = ctx.createRadialGradient(-SHIP.radius, 0, 0, -SHIP.radius, 0, fl + 12);
       fg.addColorStop(0, 'rgba(255, 178, 71, 0.9)');
       fg.addColorStop(1, 'rgba(255, 122, 26, 0)');
       ctx.fillStyle = fg;
@@ -527,6 +582,16 @@ export function createRenderer(canvas) {
     ctx.font = '700 24px system-ui, sans-serif';
     ctx.fillText(`T-${mm}:${ss}`, 30, 96);
 
+    // Storm warning: flashing amber under the fuel panel while the ship is inside one.
+    if (state.stormInside) {
+      ctx.globalAlpha = 0.65 + 0.35 * Math.sin(now * 6);
+      ctx.fillStyle = PALETTE.amber;
+      ctx.font = '700 14px system-ui, sans-serif';
+      ctx.textAlign = 'left';
+      ctx.fillText('⚠ SOLAR STORM — FUEL BURNING', 30, 124);
+      ctx.globalAlpha = 1;
+    }
+
     // Top-right: score and charted count.
     panel(VIEW.width - 316, 14, 300, 92);
     ctx.textAlign = 'right';
@@ -590,6 +655,13 @@ export function createRenderer(canvas) {
     const sy = (h - 30) / MAP.height;
     const ox = x + 10;
     const oy = y + 22;
+    for (const s of state.storms) {
+      ctx.strokeStyle = 'rgba(255, 178, 71, 0.9)';
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.arc(ox + s.x * sx, oy + s.y * sy, Math.max(3, s.r * sx), 0, Math.PI * 2);
+      ctx.stroke();
+    }
     for (const p of state.planets) {
       if (!p.present) continue;
       ctx.fillStyle = p.charted ? PALETTE.good : p.scanned ? PALETTE.amber : p.accent;
@@ -629,13 +701,9 @@ export function createRenderer(canvas) {
     const popup = state.scanPopup;
     if (!popup) return;
     const p = popup.planet;
-    const cam = camera(state, 0, SCREEN_PLAY);
-    const sx = p.x - cam.x;
-    const sy = p.y - cam.y;
-    const w = 250;
-    const h = 84;
-    let x = Math.min(VIEW.width - w - 16, Math.max(16, sx - w / 2));
-    let y = Math.min(VIEW.height - h - 120, Math.max(120, sy - p.radius - h - 14));
+    const r = scanPopupRect(state);
+    if (!r) return;
+    const [x, y, w, h] = r;
     panel(x, y, w, h);
     ctx.textAlign = 'left';
     ctx.fillStyle = p.accent;
@@ -686,6 +754,62 @@ export function createRenderer(canvas) {
     ctx.restore();
   }
 
+  /** The scan answer, drawn as a beam: a dashed line from the ship to the world being
+      scanned, so the scan reads in a still frame, not just in motion. */
+  function drawScanBeam(state, now) {
+    const popup = state.scanPopup;
+    if (!popup) return;
+    const p = popup.planet;
+    const cam = camera(state, 0, SCREEN_PLAY);
+    const sx = state.ship.x - cam.x;
+    const sy = state.ship.y - cam.y;
+    const px = p.x - cam.x;
+    const py = p.y - cam.y;
+    ctx.save();
+    ctx.strokeStyle = 'rgba(55, 224, 200, 0.25)';
+    ctx.lineWidth = 7;
+    ctx.beginPath();
+    ctx.moveTo(sx, sy);
+    ctx.lineTo(px, py);
+    ctx.stroke();
+    ctx.strokeStyle = 'rgba(55, 224, 200, 0.95)';
+    ctx.lineWidth = 2;
+    ctx.setLineDash([9, 7]);
+    ctx.lineDashOffset = -now * 40;
+    ctx.beginPath();
+    ctx.moveTo(sx, sy);
+    ctx.lineTo(px, py);
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  /** A solar storm: a glowing hazard disc with a marching dashed ring and a label. */
+  function drawStorm(s, now) {
+    const glow = ctx.createRadialGradient(s.x, s.y, 0, s.x, s.y, s.r * 1.15);
+    glow.addColorStop(0, 'rgba(255, 122, 26, 0.20)');
+    glow.addColorStop(0.7, 'rgba(255, 122, 26, 0.10)');
+    glow.addColorStop(1, 'rgba(255, 122, 26, 0)');
+    ctx.fillStyle = glow;
+    ctx.beginPath();
+    ctx.arc(s.x, s.y, s.r * 1.15, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.save();
+    ctx.strokeStyle = 'rgba(255, 178, 71, 0.85)';
+    ctx.lineWidth = 3;
+    ctx.setLineDash([12, 9]);
+    ctx.lineDashOffset = -now * 24;
+    ctx.beginPath();
+    ctx.arc(s.x, s.y, s.r, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.restore();
+    ctx.textAlign = 'center';
+    ctx.font = '700 13px system-ui, sans-serif';
+    const w = ctx.measureText('⚠ SOLAR STORM').width;
+    const spot = labelSpot(s.x, s.y, w / 2 + 2, s.r);
+    ctx.fillStyle = '#ffb347';
+    ctx.fillText('⚠ SOLAR STORM', spot.x, spot.y);
+  }
+
   /** An anomaly site: a pulsing diamond beacon with a label, worth a detour. */
   function drawAnomaly(a, now) {
     if (!a.present) return;
@@ -714,24 +838,19 @@ export function createRenderer(canvas) {
     ctx.font = '900 15px system-ui, sans-serif';
     ctx.textAlign = 'center';
     ctx.fillText('◆', a.x, a.y + 5);
-    const aLabelBelow = playCam !== null && labelHitsPanel(a.x - playCam.x, a.y - playCam.y - a.radius - 26);
-    const aNameY = aLabelBelow ? a.y + a.radius + 22 : a.y - a.radius - 26;
-    const aStatusY = aLabelBelow ? a.y + a.radius + 38 : a.y - a.radius - 10;
+    const aStatus = a.charted ? '✓ SALVAGED' : a.scanned ? `SALVAGE ${a.value}` : '? ANOMALY';
     ctx.textAlign = 'center';
     ctx.font = '700 15px system-ui, sans-serif';
-    ctx.fillStyle = a.charted ? PALETTE.good : '#ffffff';
-    ctx.fillText(a.name.toUpperCase(), a.x, aNameY);
+    const aNameW = ctx.measureText(a.name.toUpperCase()).width;
     ctx.font = '700 12px system-ui, sans-serif';
-    if (a.charted) {
-      ctx.fillStyle = PALETTE.good;
-      ctx.fillText('✓ SALVAGED', a.x, aStatusY);
-    } else if (a.scanned) {
-      ctx.fillStyle = PALETTE.amber;
-      ctx.fillText(`SALVAGE ${a.value}`, a.x, aStatusY);
-    } else {
-      ctx.fillStyle = PALETTE.anomaly;
-      ctx.fillText('? ANOMALY', a.x, aStatusY);
-    }
+    const aStatusW = ctx.measureText(aStatus).width;
+    const aSpot = labelSpot(a.x, a.y, Math.max(aNameW, aStatusW) / 2 + 2, a.radius);
+    ctx.font = '700 15px system-ui, sans-serif';
+    ctx.fillStyle = a.charted ? PALETTE.good : '#ffffff';
+    ctx.fillText(a.name.toUpperCase(), aSpot.x, aSpot.y);
+    ctx.font = '700 12px system-ui, sans-serif';
+    ctx.fillStyle = a.charted ? PALETTE.good : a.scanned ? PALETTE.amber : PALETTE.anomaly;
+    ctx.fillText(aStatus, aSpot.x, aSpot.y + 16);
   }
 
   /** The big centre banner when a survey lands or a world is revealed. */
@@ -851,6 +970,31 @@ export function createRenderer(canvas) {
     ctx.setTransform(dpr * scale, 0, 0, dpr * scale, dpr * offsetX, dpr * offsetY);
     const cam = camera(state, now, screen);
     playCam = screen === SCREEN_PLAY ? cam : null;
+    // Every screen-space rect that paints over the world this frame, so labels can be
+    // placed clear of all of them. Rebuilt before the world is painted.
+    if (screen === SCREEN_PLAY) {
+      occluders = [
+        [16, 14, 300, 92], // fuel, hull, clock
+        [VIEW.width - 316, 14, 300, 92], // score
+        [VIEW.width - 316, 118, 300, 34 + Math.min(state.log.length, 5) * 24], // discovery log
+        [VIEW.width - 176 - 16, VIEW.height - 124 - 40, 176, 124], // star-chart minimap
+        [16, VIEW.height - 32, 780, 24], // controls hint
+      ];
+      if (state.stormInside) occluders.push([16, 106, 380, 22]); // storm warning
+      // The ship itself: it is painted after the labels, so a label under it would be
+      // hidden — the survey ship hovering at a planet's edge must not sit on its name.
+      occluders.push([state.ship.x - cam.x - 42, state.ship.y - cam.y - 42, 84, 84]);
+      const popupRect = scanPopupRect(state);
+      if (popupRect) occluders.push(popupRect);
+      const banner = state.banner;
+      if (banner && banner.until - state.elapsed > 0) {
+        ctx.font = '900 30px system-ui, sans-serif';
+        const bw = ctx.measureText(banner.text).width + 56;
+        occluders.push([VIEW.width / 2 - bw / 2, 106, bw, 52]);
+      }
+    } else {
+      occluders = [];
+    }
     drawBackground(cam, now);
     ctx.save();
     ctx.translate(-cam.x, -cam.y);
@@ -891,9 +1035,12 @@ export function createRenderer(canvas) {
       ctx.stroke();
       ctx.fillStyle = PALETTE.cyan;
       ctx.font = '700 11px system-ui, sans-serif';
+      const fuelW = ctx.measureText('FUEL').width;
+      const fuelSpot = labelSpot(pod.x, pod.y, fuelW / 2 + 2, POD_RADIUS);
       ctx.textAlign = 'center';
-      ctx.fillText('FUEL', pod.x, pod.y - POD_RADIUS - 6);
+      ctx.fillText('FUEL', fuelSpot.x, fuelSpot.y);
     }
+    for (const s of state.storms) drawStorm(s, now);
     for (const p of state.planets) drawPlanet(p, now);
     for (const a of state.anomalies) drawAnomaly(a, now);
     if (particles) drawParticles(particles, cam);
@@ -906,6 +1053,7 @@ export function createRenderer(canvas) {
     if (screen === SCREEN_PLAY) {
       drawBeacon(state);
       drawSurvey(state, now);
+      drawScanBeam(state, now);
       drawScanPopup(state);
       drawBanner(state, now);
     }
