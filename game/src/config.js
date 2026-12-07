@@ -51,6 +51,19 @@ export const RANKS = [
 ];
 
 /**
+ * The Ember Comet: one bright comet sweeping diagonally across the Verge. It is a
+ * moving bonus target, not a world: scan it, then survey it before it leaves the chart.
+ * Chasing it costs fuel and time, ignoring it costs 100 survey value — a route decision
+ * the autopilot never takes (it is not a planet or an anomaly), so the mission stays
+ * winnable exactly as before. It drifts from the top-left and leaves at the bottom-right.
+ */
+export const COMET = {
+  name: 'Ember Comet', type: 'Comet', value: 100, fuelBonus: 10,
+  x: 500, y: 250, vx: 60, vy: 30, radius: 26,
+  base: '#e0f2fe', deep: '#0c4a6e', accent: '#a5f3fc',
+};
+
+/**
  * The chart. `revealedBy` names the planet whose survey unveils a hidden world; a hidden
  * planet does not exist on the map until then. `fuelBonus` is extra fuel a survey grants.
  */

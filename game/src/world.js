@@ -4,7 +4,7 @@
 // one fixed step and returns what happened as bit flags, so the caller can react (sound,
 // particles) without the world knowing about screens.
 
-import { ANOMALIES, ANOMALY_RADIUS, ASTEROID_COUNT, MAP, MISSION_TIME, PLANETS, POD_FUEL, POD_RADIUS, PODS, RANKS, SCAN_RANGE, SHIP, STORM_DRAIN, STORMS, SURVEY_RANGE, SURVEY_TIME } from './config.js';
+import { ANOMALIES, ANOMALY_RADIUS, ASTEROID_COUNT, COMET, MAP, MISSION_TIME, PLANETS, POD_FUEL, POD_RADIUS, PODS, RANKS, SCAN_RANGE, SHIP, STORM_DRAIN, STORMS, SURVEY_RANGE, SURVEY_TIME } from './config.js';
 import { collidePlanets, createShip, steerShip } from './ship.js';
 
 export const EVENT_SCAN = 1;
@@ -38,6 +38,17 @@ function anomalyState(def) {
   };
 }
 
+/** The comet is a survey target like the others, but it moves and it leaves. */
+function cometState() {
+  return {
+    name: COMET.name, type: COMET.type, x: COMET.x, y: COMET.y, vx: COMET.vx, vy: COMET.vy,
+    radius: COMET.radius, value: COMET.value,
+    base: COMET.base, deep: COMET.deep, accent: COMET.accent, ring: false,
+    fuelBonus: COMET.fuelBonus, reveals: null, comet: true,
+    hidden: false, present: true, scanned: false, charted: false,
+  };
+}
+
 export function createWorld(random) {
   const ship = createShip();
   const planets = PLANETS.map(planetState);
@@ -53,7 +64,7 @@ export function createWorld(random) {
     });
   }
   const state = {
-    ship, planets, anomalies, pods, asteroids,
+    ship, planets, anomalies, pods, asteroids, comet: cometState(),
     storms: STORMS.map((s) => ({ ...s })), stormInside: false,
     score: 0, timeLeft: MISSION_TIME, elapsed: 0,
     log: [], survey: null, scanPopup: null, banner: null,
@@ -97,6 +108,7 @@ export function createWorld(random) {
       a.scanned = false;
       a.charted = false;
     }
+    state.comet = cometState();
     for (const p of pods) p.taken = false;
     state.score = 0;
     state.timeLeft = MISSION_TIME;
@@ -112,9 +124,15 @@ export function createWorld(random) {
     state.stormInside = false;
     addLog('Mission start: chart the Ember Verge.', 'info');
     addLog('Scan a world first, then survey it. Fuel is life.', 'info');
+    addLog('A comet is crossing the Verge — survey it before it leaves.', 'info');
   }
 
-  /** Nearest revealed survey target — a planet or an anomaly — matching `predicate`. */
+  /**
+   * Nearest revealed survey target matching `predicate`. Planets and anomalies come
+   * first: the comet is a second-class target, taken only when no world or anomaly
+   * qualifies — so a passing comet can never steal a scan or a survey the pilot (or
+   * the autopilot) meant for a planet, and the mission stays winnable as before.
+   */
   function nearestPlanet(predicate, maxEdge) {
     let best = null;
     let bestD = Infinity;
@@ -123,8 +141,13 @@ export function createWorld(random) {
       const d = Math.hypot(ship.x - p.x, ship.y - p.y) - p.radius;
       if (d < bestD) { bestD = d; best = p; }
     }
-    if (best !== null && maxEdge !== undefined && bestD > maxEdge) return null;
-    return best;
+    if (best !== null && (maxEdge === undefined || bestD <= maxEdge)) return best;
+    const c = state.comet;
+    if (c.present && predicate(c)) {
+      const d = Math.hypot(ship.x - c.x, ship.y - c.y) - c.radius;
+      if (maxEdge === undefined || d <= maxEdge) return c;
+    }
+    return null;
   }
 
   function finish(reason) {
@@ -155,6 +178,17 @@ export function createWorld(random) {
     steerShip(ship, control, dt);
     if (control.beacon) state.beacon = control.beacon;
     collidePlanets(ship, planets);
+
+    // The comet drifts across the chart and leaves: a bonus worth chasing now, gone later.
+    const comet = state.comet;
+    if (comet.present) {
+      comet.x += comet.vx * dt;
+      comet.y += comet.vy * dt;
+      if (comet.x > MAP.width + 120 || comet.y > MAP.height + 120) {
+        comet.present = false;
+        if (!comet.charted) addLog('The Ember Comet has left the Verge.', 'info');
+      }
+    }
 
     // Solar storms: fuel burns faster inside one. The pilot slides around them; a human
     // can cut through, but the shortcut costs fuel.
@@ -258,6 +292,7 @@ export function createWorld(random) {
         if (particles) {
           particles.burst(p.x, p.y, p.accent, 22, 220);
           particles.glow(p.x, p.y, p.radius * 2, p.accent, 0.8);
+          particles.surveyRing(p.x, p.y, p.accent);
         }
         events |= EVENT_SURVEY;
         if (p.fuelBonus > 0) {

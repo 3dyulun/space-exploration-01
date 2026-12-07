@@ -149,8 +149,15 @@ export function createRenderer(canvas) {
    */
   function labelSpot(wx, wy, halfW, radius) {
     if (!playCam) return { x: wx, y: wy - radius - 26 };
+    // A body whose disc does not touch the view gets no label at all: a clamped-in
+    // label for an off-screen world only collides with the labels of worlds in view.
+    const bx = wx - playCam.x;
+    const by = wy - playCam.y;
+    if (bx + radius < 0 || bx - radius > VIEW.width || by + radius < 0 || by - radius > VIEW.height) return null;
     // Clamp into the view first, so the position tested is the position drawn: a label
-    // whose body sits at the view edge must not hang half off-screen.
+    // whose body sits at the view edge must not hang half off-screen. The rect is 34 px
+    // tall around the name baseline (15 above, 19 below), so a spot only counts when its
+    // whole rect is inside the view — a body at the top edge takes the spot below it.
     const sx = Math.min(VIEW.width - halfW - 8, Math.max(halfW + 8, wx - playCam.x));
     const topY = wy - playCam.y - radius - 26;
     const botY = wy - playCam.y + radius + 22;
@@ -161,19 +168,23 @@ export function createRenderer(canvas) {
       }
       return false;
     };
-    if (!hits(rect(sx, topY))) return { x: wx, y: topY + playCam.y };
-    if (!hits(rect(sx, botY))) return { x: wx, y: botY + playCam.y };
+    const clear = (cx, y) => {
+      const r = rect(cx, y);
+      return r[1] >= 0 && r[1] + r[3] <= VIEW.height && !hits(r);
+    };
+    if (clear(sx, topY)) return { x: wx, y: topY + playCam.y };
+    if (clear(sx, botY)) return { x: wx, y: botY + playCam.y };
     for (let shift = 40; shift <= 320; shift += 40) {
       for (const dir of [-1, 1]) {
         const cx = sx + dir * shift;
         if (cx - halfW < 8 || cx + halfW > VIEW.width - 8) continue;
-        if (!hits(rect(cx, topY))) return { x: cx + playCam.x, y: topY + playCam.y };
-        if (!hits(rect(cx, botY))) return { x: cx + playCam.x, y: botY + playCam.y };
+        if (clear(cx, topY)) return { x: cx + playCam.x, y: topY + playCam.y };
+        if (clear(cx, botY)) return { x: cx + playCam.x, y: botY + playCam.y };
       }
     }
-    // Last resort: the top spot, clamped into view.
-    const cx = Math.min(VIEW.width - halfW - 8, Math.max(halfW + 8, sx));
-    return { x: cx + playCam.x, y: topY + playCam.y };
+    // No clean in-view spot: skip the label rather than smudging a HUD panel or
+    // another label. The body itself is still drawn; its label returns when it is in view.
+    return null;
   }
   function decorate(p) {
     const h = hashStr(p.name);
@@ -277,10 +288,26 @@ export function createRenderer(canvas) {
         }
       }
     }
+    // Shooting stars: three streaks sweeping the frame on a slow loop, so even a still
+    // frame has motion in it.
+    for (let i = 0; i < 3; i += 1) {
+      const cycle = (now * 0.045 + i * 0.37) % 1;
+      if (cycle < 0.1 || cycle > 0.6) continue;
+      const t = (cycle - 0.1) / 0.5;
+      const hx = 200 + i * 420 + t * 520;
+      const hy = 90 + i * 130 + t * 300;
+      ctx.globalAlpha = Math.sin(t * Math.PI) * 0.8;
+      ctx.strokeStyle = '#ffffff';
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.moveTo(hx, hy);
+      ctx.lineTo(hx - 46, hy - 26);
+      ctx.stroke();
+    }
     ctx.globalAlpha = 1;
   }
 
-  function drawPlanet(p, now) {
+  function drawPlanet(p, now, showLabel) {
     if (!p.present) return;
     const g = ctx.createRadialGradient(p.x - p.radius * 0.35, p.y - p.radius * 0.35, p.radius * 0.1, p.x, p.y, p.radius);
     g.addColorStop(0, p.base);
@@ -409,7 +436,9 @@ export function createRenderer(canvas) {
       ctx.restore();
     }
     // Label: name, and status (scanned value / charted tick / unknown). Placed so it
-    // clears every HUD panel — never clipped by one.
+    // clears every HUD panel — never clipped by one. Hidden on the mission report,
+    // where the panel covers the world and a label behind it reads as a smudge.
+    if (showLabel === false) return;
     const status = p.charted ? '✓ CHARTED' : p.scanned ? `VALUE ${p.value}` : '? UNSCANNED';
     ctx.textAlign = 'center';
     ctx.font = '700 15px system-ui, sans-serif';
@@ -417,6 +446,7 @@ export function createRenderer(canvas) {
     ctx.font = '700 12px system-ui, sans-serif';
     const statusW = ctx.measureText(status).width;
     const spot = labelSpot(p.x, p.y, Math.max(nameW, statusW) / 2 + 2, p.radius);
+    if (!spot) return;
     ctx.font = '700 15px system-ui, sans-serif';
     ctx.fillStyle = p.charted ? PALETTE.good : '#ffffff';
     ctx.fillText(p.name.toUpperCase(), spot.x, spot.y);
@@ -447,9 +477,9 @@ export function createRenderer(canvas) {
     ctx.beginPath();
     ctx.arc(0, 0, 52, 0, Math.PI * 2);
     ctx.fill();
-    // Engine glow.
+    // Engine glow: a bigger flame than v4, so the thrust reads at contact-sheet size.
     if (ship.thrusting) {
-      const fl = 20 + Math.sin(now * 40) * 6;
+      const fl = 26 + Math.sin(now * 40) * 8;
       const fg = ctx.createRadialGradient(-SHIP.radius, 0, 0, -SHIP.radius, 0, fl + 12);
       fg.addColorStop(0, 'rgba(255, 178, 71, 0.9)');
       fg.addColorStop(1, 'rgba(255, 122, 26, 0)');
@@ -682,6 +712,22 @@ export function createRenderer(canvas) {
       ctx.closePath();
       ctx.fill();
     }
+    // The comet: a white head with a short cyan tail on the star chart.
+    const comet = state.comet;
+    if (comet && comet.present && !comet.charted) {
+      const cx = ox + comet.x * sx;
+      const cy = oy + comet.y * sy;
+      ctx.strokeStyle = '#a5f3fc';
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.moveTo(cx, cy);
+      ctx.lineTo(ox + (comet.x - comet.vx * 0.4) * sx, oy + (comet.y - comet.vy * 0.4) * sy);
+      ctx.stroke();
+      ctx.fillStyle = '#ffffff';
+      ctx.beginPath();
+      ctx.arc(cx, cy, 2.5, 0, Math.PI * 2);
+      ctx.fill();
+    }
     for (const pod of state.pods) {
       if (pod.taken) continue;
       ctx.fillStyle = PALETTE.cyan;
@@ -784,7 +830,7 @@ export function createRenderer(canvas) {
   }
 
   /** A solar storm: a glowing hazard disc with a marching dashed ring and a label. */
-  function drawStorm(s, now) {
+  function drawStorm(s, now, showLabel) {
     const glow = ctx.createRadialGradient(s.x, s.y, 0, s.x, s.y, s.r * 1.15);
     glow.addColorStop(0, 'rgba(255, 122, 26, 0.20)');
     glow.addColorStop(0.7, 'rgba(255, 122, 26, 0.10)');
@@ -802,16 +848,18 @@ export function createRenderer(canvas) {
     ctx.arc(s.x, s.y, s.r, 0, Math.PI * 2);
     ctx.stroke();
     ctx.restore();
+    if (showLabel === false) return;
     ctx.textAlign = 'center';
     ctx.font = '700 13px system-ui, sans-serif';
     const w = ctx.measureText('⚠ SOLAR STORM').width;
     const spot = labelSpot(s.x, s.y, w / 2 + 2, s.r);
+    if (!spot) return;
     ctx.fillStyle = '#ffb347';
     ctx.fillText('⚠ SOLAR STORM', spot.x, spot.y);
   }
 
   /** An anomaly site: a pulsing diamond beacon with a label, worth a detour. */
-  function drawAnomaly(a, now) {
+  function drawAnomaly(a, now, showLabel) {
     if (!a.present) return;
     const pulse = 0.55 + 0.45 * Math.sin(now * 3 + a.x);
     const glow = ctx.createRadialGradient(a.x, a.y, 0, a.x, a.y, a.radius * 2.2);
@@ -838,6 +886,7 @@ export function createRenderer(canvas) {
     ctx.font = '900 15px system-ui, sans-serif';
     ctx.textAlign = 'center';
     ctx.fillText('◆', a.x, a.y + 5);
+    if (showLabel === false) return;
     const aStatus = a.charted ? '✓ SALVAGED' : a.scanned ? `SALVAGE ${a.value}` : '? ANOMALY';
     ctx.textAlign = 'center';
     ctx.font = '700 15px system-ui, sans-serif';
@@ -845,12 +894,60 @@ export function createRenderer(canvas) {
     ctx.font = '700 12px system-ui, sans-serif';
     const aStatusW = ctx.measureText(aStatus).width;
     const aSpot = labelSpot(a.x, a.y, Math.max(aNameW, aStatusW) / 2 + 2, a.radius);
+    if (!aSpot) return;
     ctx.font = '700 15px system-ui, sans-serif';
     ctx.fillStyle = a.charted ? PALETTE.good : '#ffffff';
     ctx.fillText(a.name.toUpperCase(), aSpot.x, aSpot.y);
     ctx.font = '700 12px system-ui, sans-serif';
     ctx.fillStyle = a.charted ? PALETTE.good : a.scanned ? PALETTE.amber : PALETTE.anomaly;
     ctx.fillText(aStatus, aSpot.x, aSpot.y + 16);
+  }
+
+  /** The Ember Comet: a bright head with a fading tail behind it, and a label. */
+  function drawComet(c, now, showLabel) {
+    if (!c.present) return;
+    const speed = Math.hypot(c.vx, c.vy) || 1;
+    const ux = c.vx / speed;
+    const uy = c.vy / speed;
+    for (let i = 0; i < 10; i += 1) {
+      const t = i / 10;
+      ctx.globalAlpha = (1 - t) * 0.5;
+      ctx.fillStyle = c.accent;
+      ctx.beginPath();
+      ctx.arc(c.x - ux * (18 + t * 150), c.y - uy * (18 + t * 150), (1 - t) * 7 + 1, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.globalAlpha = 1;
+    const glow = ctx.createRadialGradient(c.x, c.y, 0, c.x, c.y, c.radius * 2.4);
+    glow.addColorStop(0, 'rgba(165, 243, 252, 0.55)');
+    glow.addColorStop(1, 'rgba(0,0,0,0)');
+    ctx.fillStyle = glow;
+    ctx.beginPath();
+    ctx.arc(c.x, c.y, c.radius * 2.4, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#ffffff';
+    ctx.beginPath();
+    ctx.arc(c.x, c.y, 7, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = c.accent;
+    ctx.beginPath();
+    ctx.arc(c.x, c.y, 4, 0, Math.PI * 2);
+    ctx.fill();
+    if (showLabel === false) return;
+    const cStatus = c.charted ? '✓ CHARTED' : c.scanned ? `BONUS ${c.value}` : '? COMET';
+    ctx.textAlign = 'center';
+    ctx.font = '700 15px system-ui, sans-serif';
+    const cNameW = ctx.measureText(c.name.toUpperCase()).width;
+    ctx.font = '700 12px system-ui, sans-serif';
+    const cStatusW = ctx.measureText(cStatus).width;
+    const cSpot = labelSpot(c.x, c.y, Math.max(cNameW, cStatusW) / 2 + 2, c.radius);
+    if (!cSpot) return;
+    ctx.font = '700 15px system-ui, sans-serif';
+    ctx.fillStyle = c.charted ? PALETTE.good : '#ffffff';
+    ctx.fillText(c.name.toUpperCase(), cSpot.x, cSpot.y);
+    ctx.font = '700 12px system-ui, sans-serif';
+    ctx.fillStyle = c.charted ? PALETTE.good : c.scanned ? PALETTE.amber : PALETTE.cyan;
+    ctx.fillText(cStatus, cSpot.x, cSpot.y + 16);
   }
 
   /** The big centre banner when a survey lands or a world is revealed. */
@@ -904,10 +1001,11 @@ export function createRenderer(canvas) {
     ctx.fillText('Thrust with WASD or arrows. Click to set a course.', VIEW.width / 2, 372);
     ctx.fillText('Q scans a nearby world. Hold E to survey it. Fuel pods and gas giants refuel you.', VIEW.width / 2, 400);
     ctx.fillText('Surveying a ruin world reveals hidden worlds. Anomalies hide salvage — chart them all to finish.', VIEW.width / 2, 428);
+    ctx.fillText('A comet sweeps the Verge — survey it before it leaves the chart.', VIEW.width / 2, 456);
     if (best > 0) {
       ctx.fillStyle = PALETTE.amber;
       ctx.font = '700 17px system-ui, sans-serif';
-      ctx.fillText(`BEST SURVEY  ${best}`, VIEW.width / 2, 470);
+      ctx.fillText(`BEST SURVEY  ${best}`, VIEW.width / 2, 492);
     }
     ctx.fillStyle = '#ffffff';
     ctx.font = '900 22px system-ui, sans-serif';
@@ -996,6 +1094,9 @@ export function createRenderer(canvas) {
       occluders = [];
     }
     drawBackground(cam, now);
+    // World labels are hidden on the mission report: the dim and the panel cover the
+    // world, and a label peeking from behind the panel reads as a smudge.
+    const showLabels = screen !== SCREEN_OVER;
     ctx.save();
     ctx.translate(-cam.x, -cam.y);
     for (const a of state.asteroids) {
@@ -1038,11 +1139,12 @@ export function createRenderer(canvas) {
       const fuelW = ctx.measureText('FUEL').width;
       const fuelSpot = labelSpot(pod.x, pod.y, fuelW / 2 + 2, POD_RADIUS);
       ctx.textAlign = 'center';
-      ctx.fillText('FUEL', fuelSpot.x, fuelSpot.y);
+      if (showLabels && fuelSpot) ctx.fillText('FUEL', fuelSpot.x, fuelSpot.y);
     }
-    for (const s of state.storms) drawStorm(s, now);
-    for (const p of state.planets) drawPlanet(p, now);
-    for (const a of state.anomalies) drawAnomaly(a, now);
+    for (const s of state.storms) drawStorm(s, now, showLabels);
+    for (const p of state.planets) drawPlanet(p, now, showLabels);
+    for (const a of state.anomalies) drawAnomaly(a, now, showLabels);
+    drawComet(state.comet, now, showLabels);
     if (particles) drawParticles(particles, cam);
     if (screen !== SCREEN_TITLE) drawShip(state.ship, now);
     ctx.restore();

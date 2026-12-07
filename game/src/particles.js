@@ -56,6 +56,11 @@ export function createParticles(capacity) {
     spawn(KIND_GLOW, x, y, 0, 0, life, size, color, 0);
   }
 
+  /** The shockwave ring a survey lands with: wide, slow, still on screen a second later. */
+  function surveyRing(x, y, color) {
+    spawn(KIND_RING, x, y, 0, 0, 1.6, 320, color, 0);
+  }
+
   function step(dt) {
     for (let i = 0; i < pool.length; i += 1) {
       const p = pool[i];
@@ -71,5 +76,5 @@ export function createParticles(capacity) {
     }
   }
 
-  return { pool, spawn, thrust, scanRing, burst, glow, step };
+  return { pool, spawn, thrust, scanRing, burst, glow, surveyRing, step };
 }
